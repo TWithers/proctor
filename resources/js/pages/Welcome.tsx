@@ -1,77 +1,87 @@
-import { useEffect, useRef, useState } from 'react';
+import { Head, Link } from '@inertiajs/react';
 
-import laravel from '../../images/laravel.svg';
-import sky from '../../images/sky.webp';
+import { attentionStates, toneClasses, type AttentionState } from '../proctor/types';
 
-interface Props {
-    laravelVersion: string;
-}
+const steps = [
+    'Sit about an arm’s length from your camera, facing your screen.',
+    'When your browser asks to use the camera, choose Allow.',
+    'Look at the center of your screen for three seconds while both detectors calibrate.',
+];
 
-const docs = 'https://laravel.com/rust/docs';
-
-export default function Welcome({ laravelVersion }: Props) {
+export default function Welcome() {
     return (
         <>
-            <div className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-white text-[#706f6c]">
-                <Terrain />
+            <Head title="Proctor" />
 
-                <footer className="absolute inset-x-0 bottom-6 flex items-center justify-center gap-4">
-                    <img
-                        src={laravel}
-                        alt="Laravel"
-                        title={`Laravel for Rust v${laravelVersion}`}
-                        className="h-6 w-auto opacity-65"
-                    />
-                    <a
-                        href={docs}
-                        target="_blank"
-                        className="font-medium text-zinc-400 underline decoration-zinc-500/30 underline-offset-4 transition hover:decoration-zinc-500 text-[11px]"
-                    >
-                        Documentation
-                    </a>
-                </footer>
+            <div className="min-h-screen bg-paper text-ink">
+                <main className="mx-auto flex max-w-3xl flex-col gap-14 px-6 py-16 sm:px-10 sm:py-24">
+                    <header className="flex flex-col gap-6">
+                        <h1 className="text-5xl leading-[1.05] font-extrabold tracking-tight sm:text-6xl">
+                            Two ways to watch a test taker
+                        </h1>
+                        <p className="max-w-[62ch] text-lg leading-relaxed text-graphite">
+                            This demo watches your webcam and notes each time your attention changes. Two detectors run
+                            side by side, one in your browser and one on the server, so you can see where they agree and
+                            where they don’t.
+                        </p>
+                    </header>
+
+                    <section aria-labelledby="states-heading" className="flex flex-col gap-5">
+                        <h2 id="states-heading" className="text-xl font-extrabold tracking-tight">
+                            What each detector reports
+                        </h2>
+                        <ul className="flex flex-col border-t border-rule">
+                            {(Object.keys(attentionStates) as AttentionState[]).map((state) => {
+                                const { label, tone } = attentionStates[state];
+
+                                return (
+                                    <li key={state} className="flex items-center gap-4 border-b border-rule py-3">
+                                        <span
+                                            aria-hidden
+                                            className={`h-5 w-1.5 rounded-full ${toneClasses[tone].fill}`}
+                                        />
+                                        <span className="font-semibold">{label}</span>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </section>
+
+                    <section aria-labelledby="start-heading" className="flex flex-col gap-5">
+                        <h2 id="start-heading" className="text-xl font-extrabold tracking-tight">
+                            Before you start
+                        </h2>
+                        <ol className="flex flex-col gap-3">
+                            {steps.map((step, index) => (
+                                <li key={step} className="flex gap-4 leading-relaxed">
+                                    <span className="w-5 shrink-0 font-extrabold text-graphite tabular-nums">
+                                        {index + 1}
+                                    </span>
+                                    <span className="max-w-[60ch]">{step}</span>
+                                </li>
+                            ))}
+                        </ol>
+                    </section>
+
+                    <aside className="flex flex-col gap-2 border-l-4 border-good pl-5">
+                        <h2 className="font-extrabold">Nothing is kept</h2>
+                        <p className="max-w-[62ch] leading-relaxed text-graphite">
+                            Frames are analyzed in your browser or held in the server’s memory for this session only.
+                            Nothing is written to disk, and everything is gone when you end the session or the server
+                            restarts.
+                        </p>
+                    </aside>
+
+                    <div>
+                        <Link
+                            href="/proctor"
+                            className="inline-block rounded-sm bg-ink px-6 py-3 text-lg font-semibold text-paper transition-colors hover:bg-good focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-good"
+                        >
+                            Start session
+                        </Link>
+                    </div>
+                </main>
             </div>
-        </>
-    );
-}
-
-/** Draws the WebGPU terrain, keeping the sky image for browsers without WebGPU. */
-function Terrain() {
-    const canvas = useRef<HTMLCanvasElement>(null);
-    const [rendering, setRendering] = useState(false);
-
-    useEffect(() => {
-        let stop: (() => void) | undefined;
-        let cancelled = false;
-
-        import('../welcome/terrain')
-            .then(({ renderTerrain }) => {
-                if (cancelled || !canvas.current) return;
-                return renderTerrain(canvas.current);
-            })
-            .then((dispose) => {
-                if (!dispose) return;
-                if (cancelled) return dispose();
-                stop = dispose;
-                setRendering(true);
-            })
-            .catch(() => undefined);
-
-        return () => {
-            cancelled = true;
-            stop?.();
-        };
-    }, []);
-
-    return (
-        <>
-            {!rendering && (
-                <div
-                    className="absolute inset-0 bg-cover bg-top bg-no-repeat opacity-20"
-                    style={{ backgroundImage: `url(${sky})` }}
-                />
-            )}
-            <canvas ref={canvas} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
         </>
     );
 }

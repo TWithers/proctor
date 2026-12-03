@@ -1,11 +1,16 @@
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{greetings, welcome};
+use crate::http::handlers::{browser_events, frames, proctor, welcome};
 
 pub fn routes(route: &mut Router) {
     route.get("/", welcome::show);
-    route.get("/greetings/{name}", greetings::show);
+
+    route.get("/proctor", proctor::show);
+    route.delete("/proctor", proctor::destroy);
+
+    route.post("/frames", frames::store);
+    route.post("/browser-events", browser_events::store);
 
     route
         .fallback(async || laravel::abort(404))
