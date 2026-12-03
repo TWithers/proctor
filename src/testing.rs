@@ -1,3 +1,5 @@
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use image::{DynamicImage, Rgb, RgbImage};
 use laravel::Application;
 use laravel::foundation::ApplicationBuilder;
@@ -36,6 +38,14 @@ pub fn jpeg_data_url(width: u32, height: u32) -> String {
     let image = DynamicImage::ImageRgb8(RgbImage::from_pixel(width, height, Rgb([40, 90, 160])));
 
     frame::encode(&image).expect("a solid-colour image encodes as JPEG")
+}
+
+/// A photo from `tests/fixtures`, as a JPEG data URL.
+pub fn fixture_data_url(name: &str) -> String {
+    let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("missing fixture {path}: {error}"));
+
+    format!("{}{}", frame::DATA_URL_PREFIX, STANDARD.encode(bytes))
 }
 
 /// Events numbered from 1, for seeding a session's event log.

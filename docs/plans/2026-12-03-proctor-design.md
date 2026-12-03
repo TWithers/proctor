@@ -33,7 +33,7 @@ Both detectors classify into the same five states:
 2. **Calibration.** "Look at the center of your screen" with a 3-second countdown. The browser averages MediaPipe's yaw, pitch and eye-down scores over the window for its baseline. At the end it posts one frame to `POST /calibration`; the server runs YuNet and stores its own baseline in the session. If either side doesn't see exactly one face, calibration retries.
 3. **Live.** Camera preview on top; below it, two columns — **Browser (MediaPipe)** and **Server (YuNet)**. Each column shows its current state badge, last-check latency, a debug readout of the raw numbers relative to baseline (e.g. `yaw +4° · pitch −18° · eyes↓ 0.6`), and its event list, newest first (thumbnail, state, time).
 
-An **End session** button clears both logs and the baseline from the session and returns to calibration.
+An **End session** button clears both logs and the baseline from the session, stops the camera, and returns to the welcome page with a "Session ended" notice.
 
 Every page load recalibrates, since the camera must restart anyway.
 

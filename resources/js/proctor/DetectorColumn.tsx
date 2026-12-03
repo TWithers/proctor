@@ -6,11 +6,11 @@ interface Props {
     title: string;
     method: string;
     reading: Reading;
+    unavailable?: string;
 }
 
-export default function DetectorColumn({ title, method, reading }: Props) {
+export default function DetectorColumn({ title, method, reading, unavailable }: Props) {
     const headingId = useId();
-    const newestFirst = [...reading.events].reverse();
 
     return (
         <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-5">
@@ -21,6 +21,20 @@ export default function DetectorColumn({ title, method, reading }: Props) {
                 <p className="text-sm text-graphite">{method}</p>
             </header>
 
+            {unavailable ? (
+                <p className="border-y border-rule py-4 text-graphite">{unavailable}</p>
+            ) : (
+                <ColumnBody reading={reading} title={title} />
+            )}
+        </section>
+    );
+}
+
+function ColumnBody({ reading, title }: { reading: Reading; title: string }) {
+    const newestFirst = [...reading.events].reverse();
+
+    return (
+        <>
             <div className="flex flex-col gap-3 border-y border-rule py-4">
                 <CurrentState reading={reading} />
 
@@ -60,7 +74,7 @@ export default function DetectorColumn({ title, method, reading }: Props) {
                     ))}
                 </ol>
             )}
-        </section>
+        </>
     );
 }
 

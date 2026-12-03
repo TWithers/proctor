@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 
 import { attentionStates, toneClasses, type AttentionState } from '../proctor/types';
 
@@ -9,12 +9,20 @@ const steps = [
 ];
 
 export default function Welcome() {
+    const { status } = usePage<{ status?: string | null }>().props;
+
     return (
         <>
             <Head title="Proctor" />
 
             <div className="min-h-screen bg-paper text-ink">
                 <main className="mx-auto flex max-w-3xl flex-col gap-14 px-6 py-16 sm:px-10 sm:py-24">
+                    {status && (
+                        <p role="status" className="border-l-4 border-ink pl-5 font-semibold">
+                            {status}
+                        </p>
+                    )}
+
                     <header className="flex flex-col gap-6">
                         <h1 className="text-5xl leading-[1.05] font-extrabold tracking-tight sm:text-6xl">
                             Two ways to watch a test taker

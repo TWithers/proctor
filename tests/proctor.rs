@@ -32,17 +32,21 @@ async fn the_proctor_page_shows_both_logs_from_the_session(app: Application) {
 }
 
 #[laravel::test]
-async fn ending_the_session_clears_everything(app: Application) {
+async fn ending_the_session_clears_everything_and_returns_to_the_welcome_page(app: Application) {
     app.delete("/proctor")
         .with_session(json!({
             "proctor": {
-                "server_frames": 7,
+                "server_baseline": { "yaw": 0.0, "pitch": 0.5 },
                 "server_state": "no_face",
                 "browser_events": proctor_events(2, AttentionState::LookingAtScreen),
                 "server_events": proctor_events(3, AttentionState::NoFace),
             },
         }))
         .await
-        .assert_redirect_to("/proctor")
+        .assert_redirect_to("/")
+        .assert_session_has(
+            "status",
+            "Session ended. The camera is off, and its events and frames are gone.",
+        )
         .assert_session_missing("proctor");
 }

@@ -1,9 +1,12 @@
 pub mod detector;
 pub mod frame;
+pub mod pose;
 
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
+
+use self::pose::HeadPose;
 
 const MAX_EVENTS: usize = 50;
 
@@ -65,13 +68,14 @@ pub fn record(session: &Session, detector: Detector, state: AttentionState, imag
     event
 }
 
-/// Bumps the server's frame counter, returning the number of the frame being processed.
-pub fn next_frame_number(session: &Session) -> u64 {
-    let frame_number = session.get("proctor.server_frames").unwrap_or(0);
+pub fn server_baseline(session: &Session) -> Option<HeadPose> {
+    session.get("proctor.server_baseline")
+}
 
-    session.put("proctor.server_frames", frame_number + 1);
-
-    frame_number
+/// Stores the server's baseline pose and forgets its last state, so the first live frame records an event.
+pub fn calibrate_server(session: &Session, baseline: HeadPose) {
+    session.put("proctor.server_baseline", baseline);
+    session.forget("proctor.server_state");
 }
 
 /// Remembers the server's latest state, returning whether it differs from the one before.
