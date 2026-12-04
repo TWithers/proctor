@@ -25,7 +25,7 @@ Both detectors classify into the same five states:
 
 ## User flow
 
-**`GET /` — Welcome.** Explains the demo, gives instructions for allowing camera access, and shows the disclaimer: frames are processed in the browser or held in server memory for this session only, and are gone when the session ends or the server restarts. A **Start** button goes to `/proctor`.
+**`GET /` — Welcome.** Explains the demo, gives instructions for allowing camera access, and shows the disclaimer: frames are processed in the browser or held in server memory for this session only, and are gone when the session ends or the server restarts. A **Start session** button posts to `/proctor`, which clears any earlier session and opens a fresh one.
 
 **`GET /proctor` — Proctor.** One page with three phases:
 
@@ -33,7 +33,12 @@ Both detectors classify into the same five states:
 2. **Calibration.** "Look at the center of your screen" with a 3-second countdown. The browser averages MediaPipe's yaw, pitch and eye-down scores over the window for its baseline. At the end it posts one frame to `POST /calibration`; the server runs YuNet and stores its own baseline in the session. If either side doesn't see exactly one face, calibration retries.
 3. **Live.** Camera preview on top; below it, two columns — **Browser (MediaPipe)** and **Server (YuNet)**. Each column shows its current state badge, last-check latency, a debug readout of the raw numbers relative to baseline (e.g. `yaw +4° · pitch −18° · eyes↓ 0.6`), and its event list, newest first (thumbnail, state, time).
 
-An **End session** button clears both logs and the baseline from the session and returns to calibration.
+An **End session** button stops both detectors, posts what the page measured to `POST /proctor/summary`, and reloads. The page then shows the ended session: the camera is off, the ribbon is frozen at the end time, both event logs stay, and each column shows its totals in place of the live readout:
+
+- **Browser:** average model time, average rate (fps), frames analyzed, events logged.
+- **Server:** average server time, average round trip, frames analyzed, events logged.
+
+The page measures the timings and frame counts; the server adds each log's event count from the last event id, so events past the 50-event cap still count. A reload keeps the ended view. **Start session** posts to `/proctor`, clearing everything and starting over with calibration.
 
 Every page load recalibrates, since the camera must restart anyway.
 
@@ -42,8 +47,9 @@ Every page load recalibrates, since the camera must restart anyway.
 | Method | Path | Handler | Purpose |
 | --- | --- | --- | --- |
 | GET | `/` | `welcome::show` | Instructions and disclaimer |
-| GET | `/proctor` | `proctor::show` | Proctor page; props `browserEvents`, `serverEvents` |
-| DELETE | `/proctor` | `proctor::destroy` | End session: clear logs, baseline and last state |
+| GET | `/proctor` | `proctor::show` | Proctor page; props `browserEvents`, `serverEvents`, `summary` (null while live) |
+| POST | `/proctor` | `proctor::store` | Start session: clear the last session's logs, baseline, state and summary |
+| POST | `/proctor/summary` | `summaries::store` | End session: store the stats, keep both logs, forget the baseline |
 | POST | `/calibration` | `calibrations::store` | Compute and store the server baseline from one frame |
 | POST | `/frames` | `frames::store` | Run server detection on one frame; record an event if the state changed |
 | POST | `/browser-events` | `browser_events::store` | Record a state change the browser detected |
@@ -70,6 +76,7 @@ Images travel as JPEG data URLs in JSON bodies, not multipart. The framework str
 | `proctor.server_events` | `Vec<ProctorEvent>`, capped at 50, oldest dropped |
 | `proctor.server_baseline` | Baseline yaw and pitch ratios from calibration |
 | `proctor.server_state` | Last server-detected state |
+| `proctor.summary` | The ended session's stats; present only once it has ended |
 
 `ProctorEvent` is `{ id, state, capturedAt, image }`, where `id` is unique within its list and `image` is the thumbnail data URL. The browser keeps its own baseline in page memory; the server never needs it.
 
@@ -93,15 +100,17 @@ The server sees head pose only, not eye gaze, so eye-only glances at the keyboar
 
 ## Browser detection
 
-**Stack:** `@mediapipe/tasks-vision` `FaceLandmarker` (Apache-2.0), WASM with GPU delegate and CPU fallback.
+**Stack:** `@mediapipe/tasks-vision` 1.3 `FaceLandmarker` (Apache-2.0), WASM with GPU delegate and CPU fallback. The WASM loader, WASM binary and `face_landmarker.task` model (committed under `resources/models/`) are imported with Vite's `?url`, so the app serves them itself and visitors' browsers never contact Google or a CDN. The module is loaded with a dynamic import, so it doesn't delay the page.
 
 - Configured with `numFaces: 2`, `outputFacialTransformationMatrixes: true`, `outputFaceBlendshapes: true`, in VIDEO mode, throttled to ~15 fps.
 - Face count gives `NoFace` / `MultipleFaces`. For a single face, yaw and pitch come from the transformation matrix, and the eye-down score is the average of `eyeLookDownLeft` and `eyeLookDownRight`; all are compared against the browser baseline.
-  - **Keyboard:** head pitched well down, or pitched moderately down with eyes clearly looking down.
+  - **Keyboard:** head and eyes add up: `max(0, Δpitch) / 20° + max(0, ΔeyesDown) / 0.45 ≥ 1`. The head well down, the eyes well down, or half of each all count.
   - **Away:** head turned past the yaw threshold or pitched up.
   - **Screen:** otherwise.
 - **Debounce:** a candidate state must hold for 1 second before it is committed. On commit, the browser snapshots a 320×240 JPEG from the video and posts `{ state, image }` to `POST /browser-events`.
 - If MediaPipe fails to load (e.g. no WebGL), the browser column shows "unavailable"; the server column carries on.
+- **Calibration:** the browser samples every frame during the countdown and takes the median pose, as long as most frames saw exactly one face. Its baseline only takes effect once the server has calibrated too, so neither logs on its own.
+- **Face size:** MediaPipe's detector is Google's short-range model. Faces narrower than about 70 px in a 640-wide frame (roughly 11% of the width) go unseen, whatever the confidence settings. A second person close behind the test taker is caught; someone across the room is only caught by the server, whose YuNet model finds small faces.
 
 ## Classifiers and tuning
 
@@ -120,7 +129,7 @@ Both classifiers are pure functions (measurements + baseline → state) with the
 - **Pure classifier tests** (Rust): hand-built keypoints and a baseline in, a state out. Covers screen, keyboard and away exactly, with no model involved.
 - **HTTP feature tests** (`#[laravel::test]`): welcome and proctor pages render; `/proctor` carries both lists; image validation returns 422; frames before calibration return 409; calibration stores a baseline or returns 422 with no face; a state change records an event and a repeated state doesn't; both lists cap at 50; browser events append; End session clears everything.
 - **Fixture photos:** public-domain photos (Wikimedia Commons) used only for face counting (0, 1, 2). Gaze states are too fragile to assert from real photos and are covered by the pure classifier tests.
-- **Frontend:** `npm run types:check` and `npm run check`; the browser classifier is a pure function; end-to-end behaviour is verified by hand in Chrome.
+- **Frontend:** `npm run types:check` and `npm run check`; the browser classifier is a set of pure functions (pose from the matrix, classify, baseline, hold-before-logging) unit-tested with `npm test` (Vitest via Vite+); end-to-end behaviour is verified by hand in Chrome.
 
 ## Phases
 
@@ -145,9 +154,9 @@ Stand up the whole loop without a camera or models, to see real payload sizes, l
 
 ### Phase 3 — Browser detection
 
-- `@mediapipe/tasks-vision` `FaceLandmarker`; decide in planning whether to self-host the WASM and model files or load them from a CDN.
+- `@mediapipe/tasks-vision` `FaceLandmarker`, with the WASM and model self-hosted (decided at the start of the phase).
 - Browser baseline added to the calibration step; classifier, 1-second debounce, snapshot, `POST /browser-events`; debug readout; "unavailable" state.
-- Verification: `npm run types:check`, `npm run check`, manual testing in Chrome.
+- Verification: `npm test`, `npm run types:check`, `npm run check`, manual testing in Chrome.
 
 ## Risks and open items
 
@@ -155,4 +164,5 @@ Stand up the whole loop without a camera or models, to see real payload sizes, l
 - `ort` downloads ONNX Runtime binaries at build time by default; the first build is slower and needs network access.
 - Pose from five keypoints may be too coarse for reliable keyboard detection. Fallback: add a dedicated head-pose model (e.g. 6DRepNet, ONNX).
 - Thresholds on both sides need hand tuning.
+- The browser misses small, distant faces (see Browser detection), so it can report `NoFace` where the server sees `MultipleFaces`.
 - The `memory` session driver is per-process; multi-instance deploys need `database` or `redis`.
