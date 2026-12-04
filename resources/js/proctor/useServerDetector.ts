@@ -1,5 +1,7 @@
 import { startTransition, useEffect, useRef, useState } from 'react';
 
+import type { HeadPose } from './browserPose';
+import { poseDetails } from './format';
 import { dataUrlBytes } from './frames';
 import { describeError, post, RequestError } from './requestQueue';
 import { appendEvent, type AttentionState, type ProctorEvent, type Reading, type ServerMeasurements } from './types';
@@ -10,7 +12,7 @@ interface Detection {
     state: AttentionState;
     event: ProctorEvent | null;
     faces: number;
-    offset: { yaw: number; pitch: number } | null;
+    offset: HeadPose | null;
     elapsedMs: number;
 }
 
@@ -124,13 +126,5 @@ function details({ detection, frameBytes, roundTripMs }: Latest): Reading['detai
         return timing;
     }
 
-    return [
-        ...timing,
-        { label: 'Yaw', value: signed(detection.offset.yaw) },
-        { label: 'Pitch', value: signed(detection.offset.pitch) },
-    ];
-}
-
-function signed(value: number): string {
-    return `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(2)}`;
+    return [...timing, ...poseDetails(detection.offset)];
 }

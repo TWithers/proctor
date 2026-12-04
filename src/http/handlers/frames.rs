@@ -38,8 +38,8 @@ pub async fn store(
         invalid!(image => "The image must be a readable JPEG.");
     };
 
-    let faces = FaceDetector::detect(detector, image.clone()).await?;
-    let assessment = pose::assess(&faces, baseline);
+    let measurement = FaceDetector::detect(detector, image.clone()).await?;
+    let assessment = pose::assess(&measurement, baseline);
 
     let event = if proctoring::server_state_changed(&session, assessment.state) {
         Some(proctoring::record(
@@ -55,7 +55,7 @@ pub async fn store(
     Ok(Json(Detection {
         state: assessment.state,
         event,
-        faces: faces.len(),
+        faces: measurement.faces,
         offset: assessment.offset,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     }))

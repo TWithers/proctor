@@ -13,7 +13,7 @@ fn measurements() -> Value {
 fn live_session() -> Value {
     json!({
         "proctor": {
-            "server_baseline": { "yaw": 0.0, "pitch": 0.5 },
+            "server_baseline": { "yaw": 0.0, "pitch": 0.0, "eyesDown": 0.1 },
             "server_state": "looking_at_screen",
             "browser_events": proctor_events(4, AttentionState::LookingAtScreen),
             "server_events": proctor_events(3, AttentionState::LookingAtScreen),
