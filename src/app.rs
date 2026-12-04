@@ -21,8 +21,11 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
-            middleware.trust_proxies(["127.0.0.1"]);
+        .with_middleware(|middleware, config| {
+            // Listing any proxy turns off Laravel Cloud's own proxy trust, which is what makes URLs https there...
+            if config.app.env.is_local() {
+                middleware.trust_proxies(["127.0.0.1"]);
+            }
 
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
