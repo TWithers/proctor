@@ -13,8 +13,8 @@ name = "app"
 base64 = "0.23.1"
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 laravel-rust = { version = "0.2", features = ["database-postgres", "database-sqlite", "redis", "sqs"] }
+mediapipe = "0.1"
 mimalloc = "0.1"
-ort = "=2.0.0-rc.15"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

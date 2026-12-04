@@ -27,13 +27,11 @@ pub async fn store(
         invalid!(image => "The image must be a readable JPEG.");
     };
 
-    let faces = FaceDetector::detect(detector, image).await?;
+    let measurement = FaceDetector::detect(detector, image).await?;
 
-    let [face] = faces.as_slice() else {
-        invalid!(image => format!("We need to see exactly one face to calibrate. We saw {}.", faces.len()));
+    let Some(baseline) = measurement.pose else {
+        invalid!(image => format!("We need to see exactly one face to calibrate. We saw {}.", measurement.faces));
     };
-
-    let baseline = HeadPose::from_landmarks(&face.landmarks);
 
     proctoring::calibrate_server(&session, baseline);
 

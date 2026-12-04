@@ -5,7 +5,7 @@
 
 ## Goal
 
-A proof-of-concept proctoring page that watches the user's webcam and logs every change in their attention state. Two detectors run at the same time against the same camera feed — one in the browser (MediaPipe, WASM) and one on the server (YuNet via `ort`) — and each keeps its own event log, displayed side by side, so the difference in results is visible moment to moment.
+A proof-of-concept proctoring page that watches the user's webcam and logs every change in their attention state. Two detectors run at the same time against the same camera feed — one in the browser (MediaPipe, WASM) and one on the server (the same MediaPipe model through its native library) — and each keeps its own event log, displayed side by side, so the difference in results is visible moment to moment.
 
 **Non-goals:** authentication, persistent storage, video recording, tab-switch detection, production hardening.
 
@@ -30,8 +30,8 @@ Both detectors classify into the same five states:
 **`GET /proctor` — Proctor.** One page with three phases:
 
 1. **Camera.** Request `getUserMedia`. If denied or unavailable, show how to re-enable it instead of a dead end.
-2. **Calibration.** "Look at the center of your screen" with a 3-second countdown. The browser averages MediaPipe's yaw, pitch and eye-down scores over the window for its baseline. At the end it posts one frame to `POST /calibration`; the server runs YuNet and stores its own baseline in the session. If either side doesn't see exactly one face, calibration retries.
-3. **Live.** Camera preview on top; below it, two columns — **Browser (MediaPipe)** and **Server (YuNet)**. Each column shows its current state badge, last-check latency, a debug readout of the raw numbers relative to baseline (e.g. `yaw +4° · pitch −18° · eyes↓ 0.6`), and its event list, newest first (thumbnail, state, time).
+2. **Calibration.** "Look at the center of your screen" with a 3-second countdown. The browser averages MediaPipe's yaw, pitch and eye-down scores over the window for its baseline. At the end it posts one frame to `POST /calibration`; the server runs MediaPipe on it and stores its own baseline in the session. If either side doesn't see exactly one face, calibration retries.
+3. **Live.** Camera preview on top; below it, two columns — **Browser (MediaPipe, WASM)** and **Server (MediaPipe, native)**. Each column shows its current state badge, last-check latency, a debug readout of the raw numbers relative to baseline (e.g. `yaw +4° · pitch −18° · eyes↓ 0.6`), and its event list, newest first (thumbnail, state, time).
 
 An **End session** button stops both detectors, posts what the page measured to `POST /proctor/summary`, and reloads. The page then shows the ended session: the camera is off, the ribbon is frozen at the end time, both event logs stay, and each column shows its totals in place of the live readout:
 
@@ -84,19 +84,19 @@ Images travel as JPEG data URLs in JSON bodies, not multipart. The framework str
 
 ## Server detection
 
-**Stack:** `ort` (ONNX Runtime bindings), `image` (JPEG decode, resize, encode), `base64`. Model: YuNet `face_detection_yunet_2023mar.onnx` from the OpenCV Zoo (MIT, ~230 KB), committed under `resources/models/`.
+**Stack:** the [`mediapipe`](https://crates.io/crates/mediapipe) crate (Rust bindings to the MediaPipe Tasks C API), `image` (JPEG decode, resize, encode), `base64`. Model: the same `face_landmarker.task` the browser loads, from `resources/models/`, embedded with `include_bytes!`. Phase 2 used YuNet through `ort`; phase 4 replaced it so both columns run the same model.
 
+- The crate `dlopen`s Google's prebuilt `libmediapipe` (0.10.35) instead of linking it. On first use it downloads the library (about 50 MB) from the official MediaPipe PyPI wheel, checks a pinned SHA-256, and caches it under `~/.cache/mediapipe-rs/`. Prebuilt copies exist for macOS arm64 and Linux x86_64; elsewhere, point `MEDIAPIPE_LIB` at a library built from source.
 - The browser grabs a frame every 2.5 seconds and posts it to `POST /frames`. If the previous request is still in flight, that tick is skipped.
-- The server decodes the JPEG, runs YuNet, decodes boxes and the five keypoints (eyes, nose tip, mouth corners), and drops low-confidence detections with NMS. The face count gives `NoFace` / `MultipleFaces`.
-- For a single face, head pose comes from keypoint geometry, compared against the calibrated baseline:
-  - **Yaw ratio:** horizontal offset of the nose from the eye midpoint, divided by the interocular distance.
-  - **Pitch ratio:** vertical position of the nose between the eye line and the mouth line.
-- If the state differs from `proctor.server_state`, a thumbnail of the frame is appended to `proctor.server_events`. The response is `{ state, event?, elapsedMs, readout }`.
+- The server decodes the JPEG and runs the face landmarker in **image mode**, with `num_faces = 2`, blendshapes and transformation matrices on. Image mode keeps no tracking state, so one landmarker, behind a mutex, serves every session.
+- The face count gives `NoFace` / `MultipleFaces`. For a single face, yaw and pitch come from the transformation matrix and the eye-down score from the `eyeLookDown` blendshapes, exactly as in the browser.
+- `src/proctoring/pose.rs` mirrors `resources/js/proctor/browserPose.ts`: same thresholds, same keyboard rule combining head and eyes. Change one, change the other.
+- If the state differs from `proctor.server_state`, a thumbnail of the frame is appended to `proctor.server_events`. The response is `{ state, event, faces, offset, elapsedMs }`, where `offset` is the pose relative to the baseline (`yaw`, `pitch`, `eyesDown`).
 - No debounce beyond the 2.5-second sampling; requiring two matching samples would delay events by 5 seconds. That lag versus the browser is part of what the demo shows.
-- The YuNet session loads once as a `#[singleton]` and inference runs on a blocking thread so it doesn't stall the async runtime.
+- The landmarker loads once as a `#[singleton]`, and building and inference both run on blocking threads, so neither the library download nor a frame stalls the async runtime.
 - `POST /frames` without a stored baseline returns 409; the page returns to calibration.
 
-The server sees head pose only, not eye gaze, so eye-only glances at the keyboard are invisible to it. That is an expected difference, not a bug.
+What still differs between the columns: the browser runs about 15 times a second in video mode (tracking between frames) and holds a state for a second before logging it; the server runs once every 2.5 seconds in image mode and logs immediately. The browser's baseline is the median over the countdown; the server's comes from the single frame posted at its end.
 
 ## Browser detection
 
@@ -110,7 +110,7 @@ The server sees head pose only, not eye gaze, so eye-only glances at the keyboar
 - **Debounce:** a candidate state must hold for 1 second before it is committed. On commit, the browser snapshots a 320×240 JPEG from the video and posts `{ state, image }` to `POST /browser-events`.
 - If MediaPipe fails to load (e.g. no WebGL), the browser column shows "unavailable"; the server column carries on.
 - **Calibration:** the browser samples every frame during the countdown and takes the median pose, as long as most frames saw exactly one face. Its baseline only takes effect once the server has calibrated too, so neither logs on its own.
-- **Face size:** MediaPipe's detector is Google's short-range model. Faces narrower than about 70 px in a 640-wide frame (roughly 11% of the width) go unseen, whatever the confidence settings. A second person close behind the test taker is caught; someone across the room is only caught by the server, whose YuNet model finds small faces.
+- **Face size:** MediaPipe's detector is Google's short-range model. Faces narrower than about 70 px in a 640-wide frame (roughly 11% of the width) go unseen, whatever the confidence settings. A second person close behind the test taker is caught; someone across the room is not. Since phase 4 the server runs the same model, so it has the same limit.
 
 ## Classifiers and tuning
 
@@ -126,9 +126,9 @@ Both classifiers are pure functions (measurements + baseline → state) with the
 
 ## Testing
 
-- **Pure classifier tests** (Rust): hand-built keypoints and a baseline in, a state out. Covers screen, keyboard and away exactly, with no model involved.
+- **Pure classifier tests** (Rust): hand-built transformation matrices and a baseline in, a state out, mirroring the browser's tests. Covers screen, keyboard and away exactly, with no model involved.
 - **HTTP feature tests** (`#[laravel::test]`): welcome and proctor pages render; `/proctor` carries both lists; image validation returns 422; frames before calibration return 409; calibration stores a baseline or returns 422 with no face; a state change records an event and a repeated state doesn't; both lists cap at 50; browser events append; End session clears everything.
-- **Fixture photos:** public-domain photos (Wikimedia Commons) used only for face counting (0, 1, 2). Gaze states are too fragile to assert from real photos and are covered by the pure classifier tests.
+- **Fixture photos:** public-domain NASA photos, framed at 640×480 like camera frames, used only for face counting (0, 1, 2). Gaze states are too fragile to assert from real photos and are covered by the pure classifier tests.
 - **Frontend:** `npm run types:check` and `npm run check`; the browser classifier is a set of pure functions (pose from the matrix, classify, baseline, hold-before-logging) unit-tested with `npm test` (Vitest via Vite+); end-to-end behaviour is verified by hand in Chrome.
 
 ## Phases
@@ -158,11 +158,17 @@ Stand up the whole loop without a camera or models, to see real payload sizes, l
 - Browser baseline added to the calibration step; classifier, 1-second debounce, snapshot, `POST /browser-events`; debug readout; "unavailable" state.
 - Verification: `npm test`, `npm run types:check`, `npm run check`, manual testing in Chrome.
 
+### Phase 4 — The same model on the server
+
+- Replace YuNet and `ort` with the `mediapipe` crate running `face_landmarker.task`, so the server reads head pose and eyes like the browser.
+- Port the browser classifier to `src/proctoring/pose.rs`; the server readout shows yaw, pitch and eyes down in the same units.
+- Remove the YuNet model and keypoint-pose code; fixtures become 640×480 frames, with a closer two-face crop since MediaPipe misses small faces.
+
 ## Risks and open items
 
-- YuNet's raw output (per-stride score, box and keypoint maps) must be decoded by hand, plus NMS — roughly 100 lines.
-- `ort` downloads ONNX Runtime binaries at build time by default; the first build is slower and needs network access.
-- Pose from five keypoints may be too coarse for reliable keyboard detection. Fallback: add a dedicated head-pose model (e.g. 6DRepNet, ONNX).
+- The `mediapipe` crate is young (0.1.0, one maintainer). It loads a native library at runtime, so a missing or mismatched `libmediapipe` shows up on first detection, not at build time.
+- The first detection on a fresh machine downloads `libmediapipe` (about 50 MB). Deployments should warm the cache or set `MEDIAPIPE_LIB`; there is no prebuilt library for Linux arm64.
+- The classifier lives twice, in Rust and TypeScript; their thresholds must change together.
 - Thresholds on both sides need hand tuning.
-- The browser misses small, distant faces (see Browser detection), so it can report `NoFace` where the server sees `MultipleFaces`.
+- Both detectors miss small, distant faces (see Browser detection).
 - The `memory` session driver is per-process; multi-instance deploys need `database` or `redis`.

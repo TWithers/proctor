@@ -9,11 +9,11 @@ import {
     measure,
     poseFrom,
     StateDebouncer,
-    type BrowserPose,
+    type HeadPose,
     type Measurement,
 } from './browserPose';
 
-const baseline: BrowserPose = { yaw: 0, pitch: 0, eyesDown: 0.1 };
+const baseline: HeadPose = { yaw: 0, pitch: 0, eyesDown: 0.1 };
 
 /** A face 50cm from the camera, turned and tilted down by the given degrees, packed column by column. */
 function matrixFacing(yaw: number, pitchDown: number): Matrix {
@@ -40,7 +40,7 @@ function eyes(down: number): Category[] {
     }));
 }
 
-function pose(yaw: number, pitch: number, eyesDown = baseline.eyesDown): BrowserPose {
+function pose(yaw: number, pitch: number, eyesDown = baseline.eyesDown): HeadPose {
     return { yaw, pitch, eyesDown };
 }
 
@@ -115,7 +115,7 @@ describe('classifying against the baseline', () => {
     });
 
     test('everything is measured from the baseline, not from straight ahead', () => {
-        const tiltedCamera: BrowserPose = { yaw: 20, pitch: 15, eyesDown: 0.3 };
+        const tiltedCamera: HeadPose = { yaw: 20, pitch: 15, eyesDown: 0.3 };
 
         expect(classify(pose(20, 15, 0.3), tiltedCamera)).toBe('looking_at_screen');
         expect(classify(pose(20, -5, 0.3), tiltedCamera)).toBe('looking_away');

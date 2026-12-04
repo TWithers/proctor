@@ -9,18 +9,21 @@ async fn calibrating_with_one_face_stores_the_servers_baseline(app: Application)
         .json(json!({ "image": fixture_data_url("one-face.jpg") }))
         .await
         .assert_ok()
-        .assert_json_path_where("baseline.pitch", |pitch: f32| (0.2..0.8).contains(&pitch))
-        .assert_session_where("proctor.server_baseline", |baseline: HeadPose| baseline.yaw.abs() < 0.5)
+        .assert_json_path_where("baseline.yaw", |yaw: f32| yaw.abs() < 30.0)
+        .assert_json_path_where("baseline.eyesDown", |eyes: f32| (0.0..=1.0).contains(&eyes))
+        .assert_session_where("proctor.server_baseline", |baseline: HeadPose| {
+            baseline.pitch.abs() < 30.0
+        })
         .assert_session_missing("proctor.server_state");
 }
 
 #[laravel::test]
 async fn calibration_needs_exactly_one_face(app: Application) {
     app.post("/calibration")
-        .json(json!({ "image": fixture_data_url("three-faces.jpg") }))
+        .json(json!({ "image": fixture_data_url("two-faces.jpg") }))
         .await
         .assert_status(422)
-        .assert_invalid_messages(&[("image", "We saw 3")])
+        .assert_invalid_messages(&[("image", "We saw 2")])
         .assert_session_missing("proctor.server_baseline");
 
     app.post("/calibration")

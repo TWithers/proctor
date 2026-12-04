@@ -7,9 +7,10 @@ import {
     measure,
     relativeTo,
     StateDebouncer,
-    type BrowserPose,
+    type HeadPose,
     type Measurement,
 } from './browserPose';
+import { poseDetails } from './format';
 import { captureJpeg, THUMBNAIL_WIDTH } from './frames';
 import { describeError, post } from './requestQueue';
 import { appendEvent, type AttentionState, type BrowserMeasurements, type ProctorEvent, type Reading } from './types';
@@ -31,7 +32,7 @@ export interface BrowserCalibration {
 interface Readout {
     measurement: Measurement;
     state: AttentionState | null;
-    offset: BrowserPose | null;
+    offset: HeadPose | null;
     inferenceMs: number;
     framesPerSecond: number;
 }
@@ -53,8 +54,8 @@ export function useBrowserDetector(
     const [error, setError] = useState<string | null>(null);
 
     const landmarker = useRef<FaceLandmarker | null>(null);
-    const baseline = useRef<BrowserPose | null>(null);
-    const pendingBaseline = useRef<BrowserPose | null>(null);
+    const baseline = useRef<HeadPose | null>(null);
+    const pendingBaseline = useRef<HeadPose | null>(null);
     const samples = useRef<Measurement[] | null>(null);
     const debouncer = useRef(new StateDebouncer());
     const totals = useRef({ frames: 0, modelMs: 0, firstFrameAt: 0, lastFrameAt: 0 });
@@ -247,16 +248,5 @@ function details({ measurement, offset, inferenceMs, framesPerSecond }: Readout)
         return timing;
     }
 
-    return [
-        ...timing,
-        { label: 'Yaw', value: `${signed(offset.yaw, 0)}°` },
-        { label: 'Pitch', value: `${signed(offset.pitch, 0)}°` },
-        { label: 'Eyes down', value: signed(offset.eyesDown, 2) },
-    ];
-}
-
-function signed(value: number, digits: number): string {
-    const rounded = value.toFixed(digits);
-
-    return `${Number(rounded) < 0 ? '−' : '+'}${rounded.replace('-', '')}`;
+    return [...timing, ...poseDetails(offset)];
 }
