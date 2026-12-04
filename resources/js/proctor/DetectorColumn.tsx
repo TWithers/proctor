@@ -2,14 +2,22 @@ import { useId, ViewTransition } from 'react';
 
 import { attentionStates, toneClasses, type ProctorEvent, type Reading } from './types';
 
+export interface Stat {
+    label: string;
+    value: string;
+    unit?: string;
+}
+
 interface Props {
     title: string;
     method: string;
     reading: Reading;
     unavailable?: string;
+    /** An ended session's totals, shown in place of the live reading. */
+    stats?: Stat[];
 }
 
-export default function DetectorColumn({ title, method, reading, unavailable }: Props) {
+export default function DetectorColumn({ title, method, reading, unavailable, stats }: Props) {
     const headingId = useId();
 
     return (
@@ -24,42 +32,24 @@ export default function DetectorColumn({ title, method, reading, unavailable }: 
             {unavailable ? (
                 <p className="border-y border-rule py-4 text-graphite">{unavailable}</p>
             ) : (
-                <ColumnBody reading={reading} title={title} />
+                <ColumnBody reading={reading} title={title} stats={stats} />
             )}
         </section>
     );
 }
 
-function ColumnBody({ reading, title }: { reading: Reading; title: string }) {
+function ColumnBody({ reading, title, stats }: { reading: Reading; title: string; stats?: Stat[] }) {
     const newestFirst = [...reading.events].reverse();
 
     return (
         <>
-            <div className="flex flex-col gap-3 border-y border-rule py-4">
-                <CurrentState reading={reading} />
-
-                {reading.details.length > 0 && (
-                    <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
-                        {reading.details.map(({ label, value }) => (
-                            <div key={label} className="flex gap-1.5">
-                                <dt className="text-graphite">{label}</dt>
-                                <dd className="font-semibold text-ink">{value}</dd>
-                            </div>
-                        ))}
-                    </dl>
-                )}
-
-                {reading.error && (
-                    <p role="alert" className="text-sm font-semibold text-flag">
-                        {reading.error}. Retrying with the next frame.
-                    </p>
-                )}
-            </div>
+            {stats ? <SessionStats stats={stats} /> : <LiveReading reading={reading} />}
 
             {newestFirst.length === 0 ? (
                 <p className="text-sm text-graphite">
-                    No changes yet. Each time this detector sees a different state, it's added here with the frame that
-                    triggered it.
+                    {stats
+                        ? 'This detector didn’t log any changes.'
+                        : 'No changes yet. Each time this detector sees a different state, it’s added here with the frame that triggered it.'}
                 </p>
             ) : (
                 <ol
@@ -75,6 +65,47 @@ function ColumnBody({ reading, title }: { reading: Reading; title: string }) {
                 </ol>
             )}
         </>
+    );
+}
+
+function SessionStats({ stats }: { stats: Stat[] }) {
+    return (
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-rule py-4">
+            {stats.map(({ label, value, unit }) => (
+                <div key={label} className="flex flex-col gap-0.5">
+                    <dt className="text-sm text-graphite">{label}</dt>
+                    <dd className="text-2xl font-extrabold tracking-tight text-ink tabular-nums">
+                        {value}
+                        {unit && <span className="ml-1 text-base font-semibold text-graphite">{unit}</span>}
+                    </dd>
+                </div>
+            ))}
+        </dl>
+    );
+}
+
+function LiveReading({ reading }: { reading: Reading }) {
+    return (
+        <div className="flex flex-col gap-3 border-y border-rule py-4">
+            <CurrentState reading={reading} />
+
+            {reading.details.length > 0 && (
+                <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm tabular-nums">
+                    {reading.details.map(({ label, value }) => (
+                        <div key={label} className="flex gap-1.5">
+                            <dt className="text-graphite">{label}</dt>
+                            <dd className="font-semibold text-ink">{value}</dd>
+                        </div>
+                    ))}
+                </dl>
+            )}
+
+            {reading.error && (
+                <p role="alert" className="text-sm font-semibold text-flag">
+                    {reading.error}. Retrying with the next frame.
+                </p>
+            )}
+        </div>
     );
 }
 

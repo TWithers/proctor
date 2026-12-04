@@ -18,12 +18,14 @@ interface Segment {
 }
 
 /** Each detector's states over the last two minutes on a shared time axis, so disagreements line up. */
-export default function StateRibbon({ channels }: { channels: Channel[] }) {
-    const now = useNow();
+export default function StateRibbon({ channels, endedAt }: { channels: Channel[]; endedAt?: number }) {
+    const now = useNow(endedAt);
 
     return (
         <figure className="flex flex-col gap-3">
-            <figcaption className="text-sm text-graphite">States over the last two minutes</figcaption>
+            <figcaption className="text-sm text-graphite">
+                {endedAt ? 'States over the session’s last two minutes' : 'States over the last two minutes'}
+            </figcaption>
 
             <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2">
                 {channels.map(({ label, events }) => (
@@ -45,7 +47,7 @@ export default function StateRibbon({ channels }: { channels: Channel[] }) {
                 <span />
                 <div className="flex justify-between text-xs text-graphite">
                     <span>2 minutes ago</span>
-                    <span>Now</span>
+                    <span>{endedAt ? 'Ended' : 'Now'}</span>
                 </div>
             </div>
         </figure>
@@ -78,14 +80,19 @@ function segments(events: ProctorEvent[], now: number): Segment[] {
     });
 }
 
-function useNow(): number {
+/** The current time, ticking each second, or a fixed time once the session has ended. */
+function useNow(endedAt?: number): number {
     const [now, setNow] = useState(() => Date.now());
 
     useEffect(() => {
+        if (endedAt !== undefined) {
+            return;
+        }
+
         const interval = window.setInterval(() => setNow(Date.now()), 1000);
 
         return () => window.clearInterval(interval);
-    }, []);
+    }, [endedAt]);
 
-    return now;
+    return endedAt ?? now;
 }

@@ -21,6 +21,27 @@ export interface Reading {
     details: { label: string; value: string }[];
 }
 
+/** What the browser measured over a session, sent when it ends. */
+export interface BrowserMeasurements {
+    frames: number;
+    averageFps: number | null;
+    averageModelMs: number | null;
+}
+
+/** What the page measured of the server over a session, sent when it ends. */
+export interface ServerMeasurements {
+    frames: number;
+    averageServerMs: number | null;
+    averageRoundTripMs: number | null;
+}
+
+/** An ended session's stats; the server adds each log's event count. */
+export interface Summary {
+    endedAt: string;
+    browser: (BrowserMeasurements & { events: number }) | null;
+    server: ServerMeasurements & { events: number };
+}
+
 export const MAX_EVENTS = 50;
 
 export const attentionStates: Record<AttentionState, { label: string; tone: Tone }> = {

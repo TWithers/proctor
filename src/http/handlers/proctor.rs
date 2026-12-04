@@ -1,7 +1,6 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::http::handlers::welcome;
 use crate::proctoring::{self, Detector};
 
 pub async fn show(session: Session) -> Page {
@@ -10,15 +9,14 @@ pub async fn show(session: Session) -> Page {
         props! {
             browserEvents => proctoring::events(&session, Detector::Browser),
             serverEvents => proctoring::events(&session, Detector::Server),
+            summary => proctoring::summary(&session),
         },
     )
 }
 
-pub async fn destroy(session: Session) -> Redirect {
+/// Starts a fresh session, clearing the last one's events, frames and summary.
+pub async fn store(session: Session) -> Redirect {
     proctoring::clear(&session);
 
-    redirect!(welcome::show).with(
-        "status",
-        "Session ended. The camera is off, and its events and frames are gone.",
-    )
+    redirect!(show)
 }
