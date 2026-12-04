@@ -20,7 +20,7 @@ export const HOLD_MS = 1000;
 /** Calibration needs at least this many frames with exactly one face. */
 export const MIN_CALIBRATION_SAMPLES = 10;
 
-export interface HeadPose {
+export interface BrowserPose {
     /** Degrees the head is turned to one side. */
     yaw: number;
     /** Degrees the head is tilted down; negative is up. */
@@ -32,7 +32,7 @@ export interface HeadPose {
 export interface Measurement {
     faces: number;
     /** The face's pose when there is exactly one. */
-    pose: HeadPose | null;
+    pose: BrowserPose | null;
 }
 
 export function measure(result: FaceLandmarkerResult): Measurement {
@@ -48,7 +48,7 @@ export function measure(result: FaceLandmarkerResult): Measurement {
 }
 
 /** Head angles come from where the face's forward axis points; MediaPipe packs the matrix column by column. */
-export function poseFrom(matrix: Matrix, blendshapes: Category[]): HeadPose {
+export function poseFrom(matrix: Matrix, blendshapes: Category[]): BrowserPose {
     const [x, y, z] = matrix.data.slice(8, 11);
     const score = (name: string) => blendshapes.find((category) => category.categoryName === name)?.score ?? 0;
 
@@ -59,7 +59,7 @@ export function poseFrom(matrix: Matrix, blendshapes: Category[]): HeadPose {
     };
 }
 
-export function assess(measurement: Measurement, baseline: HeadPose): AttentionState {
+export function assess(measurement: Measurement, baseline: BrowserPose): AttentionState {
     if (measurement.faces === 0) {
         return 'no_face';
     }
@@ -71,7 +71,7 @@ export function assess(measurement: Measurement, baseline: HeadPose): AttentionS
     return classify(measurement.pose, baseline);
 }
 
-export function classify(pose: HeadPose, baseline: HeadPose): AttentionState {
+export function classify(pose: BrowserPose, baseline: BrowserPose): AttentionState {
     const offset = relativeTo(pose, baseline);
 
     if (Math.abs(offset.yaw) > YAW_AWAY_DEGREES) {
@@ -89,7 +89,7 @@ export function classify(pose: HeadPose, baseline: HeadPose): AttentionState {
     return 'looking_at_screen';
 }
 
-export function relativeTo(pose: HeadPose, baseline: HeadPose): HeadPose {
+export function relativeTo(pose: BrowserPose, baseline: BrowserPose): BrowserPose {
     return {
         yaw: pose.yaw - baseline.yaw,
         pitch: pose.pitch - baseline.pitch,
@@ -98,11 +98,11 @@ export function relativeTo(pose: HeadPose, baseline: HeadPose): HeadPose {
 }
 
 /** Head and eyes add up, so half the head tilt with half the eye movement also counts as looking down. */
-function downwardness(offset: HeadPose): number {
+function downwardness(offset: BrowserPose): number {
     return Math.max(0, offset.pitch) / HEAD_DOWN_DEGREES + Math.max(0, offset.eyesDown) / EYES_DOWN_SCORE;
 }
 
-export type Calibrated = { baseline: HeadPose } | { failure: string };
+export type Calibrated = { baseline: BrowserPose } | { failure: string };
 
 /** The median pose over the countdown, as long as most frames saw exactly one face. */
 export function baselineFrom(samples: Measurement[]): Calibrated {

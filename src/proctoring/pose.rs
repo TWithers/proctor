@@ -1,59 +1,51 @@
-//! The server's classifier. It mirrors `resources/js/proctor/browserPose.ts` threshold for threshold, so the two
-//! columns differ only in where the model runs and how often: keep them in step.
-
 use serde::{Deserialize, Serialize};
 
 use super::AttentionState;
+use super::detector::{Face, Landmarks, Point};
 
-/// Turning the head further than this from the baseline is looking away.
-pub const YAW_AWAY_DEGREES: f32 = 25.0;
+/// Turning further than this, as a share of the distance between the eyes, is looking away (~27°).
+pub const YAW_AWAY: f32 = 0.20;
 
-/// Tilting the head up further than this from the baseline is looking away.
-pub const PITCH_UP_DEGREES: f32 = 15.0;
+/// The nose dropping this far towards the mouth line is looking down at the keyboard (~19°).
+pub const PITCH_DOWN: f32 = 0.10;
 
-/// Tilting the head this far down, eyes unchanged, is looking at the keyboard.
-pub const HEAD_DOWN_DEGREES: f32 = 20.0;
+/// The nose rising this far towards the eye line is looking up and away (~15°).
+pub const PITCH_UP: f32 = 0.08;
 
-/// Eyes looking down this much more than at calibration, head unchanged, is looking at the keyboard.
-pub const EYES_DOWN_SCORE: f32 = 0.45;
-
+/// Head pose from the five keypoints alone, in proportions of the face rather than degrees.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct HeadPose {
-    /// Degrees the head is turned to one side.
+    /// How far the nose sits beside the eyes' midpoint, as a share of the distance between the eyes.
     pub yaw: f32,
-    /// Degrees the head is tilted down; negative is up.
+    /// How far down the nose sits between the eye line and the mouth line, from 0 to 1.
     pub pitch: f32,
-    /// How strongly the eyes look down, from MediaPipe's blendshapes, between 0 and 1.
-    pub eyes_down: f32,
 }
 
 impl HeadPose {
-    /// Head angles come from where the face's forward axis points in MediaPipe's column-major transform.
-    pub fn from_transform(column_major: &[f32; 16], eye_look_down: [f32; 2]) -> Self {
-        let [x, y, z] = [column_major[8], column_major[9], column_major[10]];
+    pub fn from_landmarks(landmarks: &Landmarks) -> Self {
+        let eyes = midpoint(landmarks.right_eye, landmarks.left_eye);
+        let mouth = midpoint(landmarks.right_mouth, landmarks.left_mouth);
+
+        let eye_line =
+            (landmarks.left_eye.y - landmarks.right_eye.y).atan2(landmarks.left_eye.x - landmarks.right_eye.x);
+        let level = |point: Point| rotate(point, eyes, -eye_line);
+
+        let nose = level(landmarks.nose);
+        let mouth = level(mouth);
+        let between_eyes = distance(landmarks.right_eye, landmarks.left_eye);
 
         Self {
-            yaw: x.atan2(z).to_degrees(),
-            pitch: (-y).clamp(-1.0, 1.0).asin().to_degrees(),
-            eyes_down: (eye_look_down[0] + eye_look_down[1]) / 2.0,
+            yaw: (nose.x - eyes.x) / between_eyes,
+            pitch: (nose.y - eyes.y) / (mouth.y - eyes.y),
         }
     }
 
-    pub fn relative_to(self, baseline: Self) -> Self {
+    fn relative_to(self, baseline: Self) -> Self {
         Self {
             yaw: self.yaw - baseline.yaw,
             pitch: self.pitch - baseline.pitch,
-            eyes_down: self.eyes_down - baseline.eyes_down,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Measurement {
-    pub faces: usize,
-    /// The face's pose when there is exactly one.
-    pub pose: Option<HeadPose>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -63,9 +55,9 @@ pub struct Assessment {
     pub offset: Option<HeadPose>,
 }
 
-pub fn assess(measurement: &Measurement, baseline: HeadPose) -> Assessment {
-    let Some(pose) = measurement.pose else {
-        let state = if measurement.faces == 0 {
+pub fn assess(faces: &[Face], baseline: HeadPose) -> Assessment {
+    let [face] = faces else {
+        let state = if faces.is_empty() {
             AttentionState::NoFace
         } else {
             AttentionState::MultipleFaces
@@ -73,6 +65,8 @@ pub fn assess(measurement: &Measurement, baseline: HeadPose) -> Assessment {
 
         return Assessment { state, offset: None };
     };
+
+    let pose = HeadPose::from_landmarks(&face.landmarks);
 
     Assessment {
         state: classify(pose, baseline),
@@ -83,22 +77,38 @@ pub fn assess(measurement: &Measurement, baseline: HeadPose) -> Assessment {
 pub fn classify(pose: HeadPose, baseline: HeadPose) -> AttentionState {
     let offset = pose.relative_to(baseline);
 
-    if offset.yaw.abs() > YAW_AWAY_DEGREES {
+    if offset.yaw.abs() > YAW_AWAY {
         return AttentionState::LookingAway;
     }
 
-    if offset.pitch < -PITCH_UP_DEGREES {
+    if offset.pitch < -PITCH_UP {
         return AttentionState::LookingAway;
     }
 
-    if downwardness(offset) >= 1.0 {
+    if offset.pitch > PITCH_DOWN {
         return AttentionState::LookingAtKeyboard;
     }
 
     AttentionState::LookingAtScreen
 }
 
-/// Head and eyes add up, so half the head tilt with half the eye movement also counts as looking down.
-fn downwardness(offset: HeadPose) -> f32 {
-    offset.pitch.max(0.0) / HEAD_DOWN_DEGREES + offset.eyes_down.max(0.0) / EYES_DOWN_SCORE
+fn midpoint(a: Point, b: Point) -> Point {
+    Point {
+        x: (a.x + b.x) / 2.0,
+        y: (a.y + b.y) / 2.0,
+    }
+}
+
+fn distance(a: Point, b: Point) -> f32 {
+    (a.x - b.x).hypot(a.y - b.y)
+}
+
+fn rotate(point: Point, center: Point, angle: f32) -> Point {
+    let (sin, cos) = angle.sin_cos();
+    let (x, y) = (point.x - center.x, point.y - center.y);
+
+    Point {
+        x: center.x + x * cos - y * sin,
+        y: center.y + x * sin + y * cos,
+    }
 }
