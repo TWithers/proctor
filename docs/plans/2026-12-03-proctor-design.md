@@ -56,7 +56,7 @@ Every page load recalibrates, since the camera must restart anyway.
 
 The skeleton's `/greetings/{name}` demo route and the Welcome page's WebGPU terrain demo (`resources/js/welcome/`, `vgpu` packages) are removed.
 
-`POST` endpoints are called with Inertia v3's `useHttp` and return JSON. A full Inertia visit every 2.5 seconds would mean a redirect and page reload per frame. On page load, both event lists arrive as Inertia props, so a refresh keeps the history.
+`POST` endpoints are called with Inertia v3's `useHttp` and return JSON. A full Inertia visit every second would mean a redirect and page reload per frame. On page load, both event lists arrive as Inertia props, so a refresh keeps the history.
 
 ## Request payloads
 
@@ -86,13 +86,13 @@ Images travel as JPEG data URLs in JSON bodies, not multipart. The framework str
 
 **Stack:** `ort` (ONNX Runtime bindings), `image` (JPEG decode, resize, encode), `base64`. Model: YuNet `face_detection_yunet_2023mar.onnx` from the OpenCV Zoo (MIT, ~230 KB), committed under `resources/models/`.
 
-- The browser grabs a frame every 2.5 seconds and posts it to `POST /frames`. If the previous request is still in flight, that tick is skipped.
+- The browser grabs a frame every second and posts it to `POST /frames`. If the previous request is still in flight, that tick is skipped. (Phases 1 to 3 used 2.5 seconds; production round trips of 200–300 ms allowed one a second.)
 - The server decodes the JPEG, runs YuNet, decodes boxes and the five keypoints (eyes, nose tip, mouth corners), and drops low-confidence detections with NMS. The face count gives `NoFace` / `MultipleFaces`.
 - For a single face, head pose comes from keypoint geometry, compared against the calibrated baseline:
   - **Yaw ratio:** horizontal offset of the nose from the eye midpoint, divided by the interocular distance.
   - **Pitch ratio:** vertical position of the nose between the eye line and the mouth line.
 - If the state differs from `proctor.server_state`, a thumbnail of the frame is appended to `proctor.server_events`. The response is `{ state, event?, elapsedMs, readout }`.
-- No debounce beyond the 2.5-second sampling; requiring two matching samples would delay events by 5 seconds. That lag versus the browser is part of what the demo shows.
+- No debounce beyond the one-second sampling, so a state seen in a single frame is logged. Requiring two matching samples would delay events by another second.
 - The YuNet session loads once as a `#[singleton]` and inference runs on a blocking thread so it doesn't stall the async runtime.
 - `POST /frames` without a stored baseline returns 409; the page returns to calibration.
 
