@@ -1,136 +1,149 @@
 use app::proctoring::AttentionState;
-use app::proctoring::pose::{HeadPose, Measurement, assess, classify};
+use app::proctoring::detector::{Bounds, Face, Landmarks, Point};
+use app::proctoring::pose::{HeadPose, assess, classify};
 
-const BASELINE: HeadPose = pose(0.0, 0.0, 0.1);
-
-const fn pose(yaw: f32, pitch: f32, eyes_down: f32) -> HeadPose {
-    HeadPose { yaw, pitch, eyes_down }
+/// Keypoints of a face looking straight at the camera: eyes 60px apart, nose halfway to the mouth.
+fn frontal() -> Landmarks {
+    landmarks([
+        (200.0, 200.0),
+        (260.0, 200.0),
+        (230.0, 235.0),
+        (210.0, 270.0),
+        (250.0, 270.0),
+    ])
 }
 
-/// A face 50cm from the camera, turned and tilted down by the given degrees, packed column by column.
-#[rustfmt::skip]
-fn transform_facing(yaw: f32, pitch_down: f32) -> [f32; 16] {
-    let (sy, cy) = yaw.to_radians().sin_cos();
-    let (sp, cp) = pitch_down.to_radians().sin_cos();
+fn landmarks(points: [(f32, f32); 5]) -> Landmarks {
+    let [right_eye, left_eye, nose, right_mouth, left_mouth] = points.map(|(x, y)| Point { x, y });
 
-    // Turning (about y) after tilting (about x): each line is one column of the rotation...
-    [
-        cy,      0.0, -sy,     0.0,
-        sy * sp, cp,  cy * sp, 0.0,
-        sy * cp, -sp, cy * cp, 0.0,
-        0.0,     0.0, -50.0,   1.0,
-    ]
+    Landmarks {
+        right_eye,
+        left_eye,
+        nose,
+        right_mouth,
+        left_mouth,
+    }
 }
 
-fn close(a: f32, b: f32) -> bool {
-    (a - b).abs() < 1e-3
+fn face(landmarks: Landmarks) -> Face {
+    Face {
+        score: 0.95,
+        bounds: Bounds {
+            x: 170.0,
+            y: 160.0,
+            width: 120.0,
+            height: 150.0,
+        },
+        landmarks,
+    }
 }
 
-#[test]
-fn a_face_square_to_the_camera_has_no_turn_or_tilt() {
-    let facing = HeadPose::from_transform(&transform_facing(0.0, 0.0), [0.2, 0.3]);
-
-    assert!(close(facing.yaw, 0.0));
-    assert!(close(facing.pitch, 0.0));
-    assert!(close(facing.eyes_down, 0.25));
-}
-
-#[test]
-fn turning_and_tilting_come_out_in_degrees_with_down_as_positive() {
-    let turned_and_down = HeadPose::from_transform(&transform_facing(30.0, 15.0), [0.0, 0.0]);
-
-    assert!(close(turned_and_down.yaw, 30.0));
-    assert!(close(turned_and_down.pitch, 15.0));
-    assert!(close(
-        HeadPose::from_transform(&transform_facing(0.0, -10.0), [0.0, 0.0]).pitch,
-        -10.0
-    ));
+fn baseline() -> HeadPose {
+    HeadPose::from_landmarks(&frontal())
 }
 
 #[test]
-fn small_movements_stay_on_the_screen() {
+fn a_frontal_face_has_no_yaw_and_a_mid_height_nose() {
+    let pose = baseline();
+
+    assert!(pose.yaw.abs() < 1e-6);
+    assert!((pose.pitch - 0.5).abs() < 1e-6);
+}
+
+#[test]
+fn facing_the_camera_like_the_baseline_is_looking_at_the_screen() {
+    assert_eq!(classify(baseline(), baseline()), AttentionState::LookingAtScreen);
+}
+
+#[test]
+fn tilting_the_head_down_is_looking_at_the_keyboard() {
+    // About 25 degrees down: the nose drops towards a foreshortened mouth line...
+    let down = landmarks([
+        (200.0, 200.0),
+        (260.0, 200.0),
+        (230.0, 242.4),
+        (210.0, 267.0),
+        (250.0, 267.0),
+    ]);
+
     assert_eq!(
-        classify(pose(10.0, 8.0, 0.1), BASELINE),
-        AttentionState::LookingAtScreen
-    );
-    assert_eq!(
-        classify(pose(-15.0, -10.0, 0.1), BASELINE),
-        AttentionState::LookingAtScreen
-    );
-}
-
-#[test]
-fn turning_past_the_threshold_either_way_is_looking_away() {
-    assert_eq!(classify(pose(30.0, 0.0, 0.1), BASELINE), AttentionState::LookingAway);
-    assert_eq!(classify(pose(-30.0, 0.0, 0.1), BASELINE), AttentionState::LookingAway);
-}
-
-#[test]
-fn tilting_the_head_up_is_looking_away() {
-    assert_eq!(classify(pose(0.0, -20.0, 0.1), BASELINE), AttentionState::LookingAway);
-}
-
-#[test]
-fn the_head_well_down_is_the_keyboard() {
-    assert_eq!(
-        classify(pose(0.0, 22.0, 0.1), BASELINE),
+        classify(HeadPose::from_landmarks(&down), baseline()),
         AttentionState::LookingAtKeyboard
     );
 }
 
 #[test]
-fn the_eyes_alone_looking_well_down_are_the_keyboard() {
-    assert_eq!(
-        classify(pose(0.0, 0.0, 0.6), BASELINE),
-        AttentionState::LookingAtKeyboard
-    );
-}
-
-#[test]
-fn a_little_head_tilt_and_a_little_eye_movement_add_up_to_the_keyboard() {
-    assert_eq!(
-        classify(pose(0.0, 12.0, 0.35), BASELINE),
-        AttentionState::LookingAtKeyboard
-    );
-    assert_eq!(
-        classify(pose(0.0, 12.0, 0.1), BASELINE),
-        AttentionState::LookingAtScreen
-    );
-}
-
-#[test]
-fn everything_is_measured_from_the_baseline_not_from_straight_ahead() {
-    let tilted_camera = pose(20.0, 15.0, 0.3);
+fn turning_the_head_is_looking_away() {
+    // About 30 degrees to one side: the eyes draw together and the nose swings past their midpoint...
+    let turned = landmarks([
+        (204.0, 200.0),
+        (256.0, 200.0),
+        (242.0, 235.0),
+        (212.0, 270.0),
+        (248.0, 270.0),
+    ]);
 
     assert_eq!(
-        classify(pose(20.0, 15.0, 0.3), tilted_camera),
-        AttentionState::LookingAtScreen
-    );
-    assert_eq!(
-        classify(pose(20.0, -5.0, 0.3), tilted_camera),
+        classify(HeadPose::from_landmarks(&turned), baseline()),
         AttentionState::LookingAway
     );
 }
 
 #[test]
-fn the_face_count_decides_before_the_pose() {
-    let none = Measurement { faces: 0, pose: None };
-    let crowded = Measurement { faces: 2, pose: None };
-    let single = Measurement {
-        faces: 1,
-        pose: Some(pose(5.0, 3.0, 0.2)),
+fn tilting_the_head_up_is_looking_away() {
+    let up = landmarks([
+        (200.0, 200.0),
+        (260.0, 200.0),
+        (230.0, 228.0),
+        (210.0, 270.0),
+        (250.0, 270.0),
+    ]);
+
+    assert_eq!(
+        classify(HeadPose::from_landmarks(&up), baseline()),
+        AttentionState::LookingAway
+    );
+}
+
+#[test]
+fn rolling_the_head_alone_still_reads_as_the_screen() {
+    let (sin, cos) = 20f32.to_radians().sin_cos();
+    let center = (230.0, 200.0);
+    let rotate = |point: Point| {
+        let (x, y) = (point.x - center.0, point.y - center.1);
+
+        (center.0 + x * cos - y * sin, center.1 + x * sin + y * cos)
     };
 
-    assert_eq!(assess(&none, BASELINE).state, AttentionState::NoFace);
-    assert_eq!(assess(&crowded, BASELINE).state, AttentionState::MultipleFaces);
-    assert_eq!(assess(&crowded, BASELINE).offset, None);
+    let upright = frontal();
+    let rolled = landmarks([
+        rotate(upright.right_eye),
+        rotate(upright.left_eye),
+        rotate(upright.nose),
+        rotate(upright.right_mouth),
+        rotate(upright.left_mouth),
+    ]);
 
-    let looking = assess(&single, BASELINE);
+    let pose = HeadPose::from_landmarks(&rolled);
 
-    assert_eq!(looking.state, AttentionState::LookingAtScreen);
+    assert!(pose.yaw.abs() < 1e-4);
+    assert!((pose.pitch - 0.5).abs() < 1e-4);
+}
+
+#[test]
+fn the_face_count_decides_before_the_pose() {
+    assert_eq!(assess(&[], baseline()).state, AttentionState::NoFace);
+    assert_eq!(
+        assess(&[face(frontal()), face(frontal())], baseline()).state,
+        AttentionState::MultipleFaces
+    );
+
+    let single = assess(&[face(frontal())], baseline());
+
+    assert_eq!(single.state, AttentionState::LookingAtScreen);
     assert!(
-        looking
+        single
             .offset
-            .is_some_and(|offset| close(offset.yaw, 5.0) && close(offset.eyes_down, 0.1))
+            .is_some_and(|offset| offset.yaw.abs() < 1e-6 && offset.pitch.abs() < 1e-6)
     );
 }

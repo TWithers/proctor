@@ -9,12 +9,12 @@ export const solidButton =
 
 export const browserDetector = {
     title: 'In the browser',
-    method: 'MediaPipe in WebAssembly, about 15 frames a second',
+    method: 'MediaPipe face landmarks, head pose and eye direction',
 };
 
 export const serverDetector = {
     title: 'On the server',
-    method: 'MediaPipe’s native library, one frame every 2.5 seconds',
+    method: 'YuNet face detection, head pose from five keypoints',
 };
 
 interface Props {

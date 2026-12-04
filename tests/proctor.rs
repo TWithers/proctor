@@ -57,7 +57,7 @@ async fn starting_a_session_clears_the_last_one(app: Application) {
     app.post("/proctor")
         .with_session(json!({
             "proctor": {
-                "server_baseline": { "yaw": 0.0, "pitch": 0.0, "eyesDown": 0.1 },
+                "server_baseline": { "yaw": 0.0, "pitch": 0.5 },
                 "server_state": "no_face",
                 "browser_events": proctor_events(2, AttentionState::LookingAtScreen),
                 "server_events": proctor_events(3, AttentionState::NoFace),
