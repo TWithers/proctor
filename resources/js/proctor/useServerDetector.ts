@@ -4,7 +4,7 @@ import { dataUrlBytes } from './frames';
 import { describeError, post, RequestError } from './requestQueue';
 import { appendEvent, type AttentionState, type ProctorEvent, type Reading, type ServerMeasurements } from './types';
 
-const POLL_INTERVAL_MS = 2500;
+const POLL_INTERVAL_MS = 1000;
 
 interface Detection {
     state: AttentionState;
@@ -20,7 +20,7 @@ interface Latest {
     roundTripMs: number;
 }
 
-/** Once enabled, sends a camera frame every 2.5 seconds, skipping a tick while the previous frame is still out. */
+/** Once enabled, sends a camera frame every second, skipping a tick while the previous frame is still out. */
 export function useServerDetector(
     initialEvents: ProctorEvent[],
     captureFrame: () => string | null,

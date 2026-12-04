@@ -48,7 +48,7 @@ export default function LiveSession({ browserEvents, serverEvents }: Props) {
 
     return (
         <SessionLayout
-            description="Your browser checks the camera about 15 times a second and logs a change once it has held for a second. The server checks one frame every 2.5 seconds."
+            description="Your browser checks the camera about 15 times a second and logs a change once it has held for a second. The server checks one frame every second."
             action={
                 <div className="flex flex-col items-end gap-2">
                     <button type="button" onClick={endSession} disabled={ending} className={outlineButton}>
